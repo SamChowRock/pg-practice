@@ -1,0 +1,350 @@
+-- 第 10 章　读 JOIN 执行计划，解释数据库怎样找到配对
+-- 在课程库的同一连接中按顺序执行。
+-- 先建一个可以心算的分拣场
+BEGIN;
+CREATE TEMP TABLE join_routes (
+    route_id integer PRIMARY KEY,
+    route_name text NOT NULL
+) ON COMMIT DROP;
+CREATE TEMP TABLE join_parcels (
+    parcel_id integer PRIMARY KEY,
+    route_id integer NOT NULL,
+    weight_g integer NOT NULL
+) ON COMMIT DROP;
+INSERT INTO join_routes (route_id, route_name)
+SELECT n, '线路-' || n
+FROM generate_series(1, 3000) AS g(n);
+INSERT INTO join_parcels (parcel_id, route_id, weight_g)
+SELECT (r - 1) * 8 + s, r, 100 + s
+FROM generate_series(1, 3000) AS routes(r)
+CROSS JOIN generate_series(1, 8) AS seq(s)
+ORDER BY r, s;
+ANALYZE join_routes;
+ANALYZE join_parcels;
+SELECT count(*) AS parcel_count, sum(p.weight_g) AS grams
+FROM join_routes AS r
+JOIN join_parcels AS p ON p.route_id = r.route_id
+WHERE r.route_id BETWEEN 41 AND 43;
+ parcel_count | grams 
+--------------+-------
+           24 |  2508
+(1 row)
+
+-- 没有包裹线路索引时，先把三条线路装进哈希表
+EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SUMMARY OFF)
+SELECT count(*) AS parcel_count, sum(p.weight_g) AS grams
+FROM join_routes AS r
+JOIN join_parcels AS p ON p.route_id = r.route_id
+WHERE r.route_id BETWEEN 41 AND 43;
+                                                               QUERY PLAN                                                               
+----------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=441.59..441.60 rows=1 width=16) (actual rows=1.00 loops=1)
+   Buffers: local hit=133
+   ->  Hash Join  (cost=8.38..441.47 rows=24 width=4) (actual rows=24.00 loops=1)
+         Hash Cond: (p.route_id = r.route_id)
+         Buffers: local hit=133
+         ->  Seq Scan on join_parcels p  (cost=0.00..370.00 rows=24000 width=8) (actual rows=24000.00 loops=1)
+               Buffers: local hit=130
+         ->  Hash  (cost=8.34..8.34 rows=3 width=4) (actual rows=3.00 loops=1)
+               Buckets: 1024  Batches: 1  Memory Usage: 9kB
+               Buffers: local hit=3
+               ->  Index Only Scan using join_routes_pkey on join_routes r  (cost=0.28..8.34 rows=3 width=4) (actual rows=3.00 loops=1)
+                     Index Cond: ((route_id >= 41) AND (route_id <= 43))
+                     Heap Fetches: 3
+                     Index Searches: 1
+                     Buffers: local hit=3
+ Planning:
+   Buffers: local hit=6
+(17 rows)
+
+-- 建一个索引，沿着 Nested Loop 的三个循环走一遍
+CREATE INDEX join_parcels_route ON join_parcels (route_id);
+EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SUMMARY OFF)
+SELECT count(*) AS parcel_count, sum(p.weight_g) AS grams
+FROM join_routes AS r
+JOIN join_parcels AS p ON p.route_id = r.route_id
+WHERE r.route_id BETWEEN 41 AND 43;
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=33.98..33.99 rows=1 width=16) (actual rows=1.00 loops=1)
+   Buffers: local hit=12
+   ->  Nested Loop  (cost=0.57..33.86 rows=24 width=4) (actual rows=24.00 loops=1)
+         Buffers: local hit=12
+         ->  Index Only Scan using join_routes_pkey on join_routes r  (cost=0.28..8.34 rows=3 width=4) (actual rows=3.00 loops=1)
+               Index Cond: ((route_id >= 41) AND (route_id <= 43))
+               Heap Fetches: 3
+               Index Searches: 1
+               Buffers: local hit=3
+         ->  Index Scan using join_parcels_route on join_parcels p  (cost=0.29..8.43 rows=8 width=8) (actual rows=8.00 loops=3)
+               Index Cond: (route_id = r.route_id)
+               Index Searches: 3
+               Buffers: local hit=9
+ Planning:
+   Buffers: shared hit=7, local hit=9 read=4
+   I/O Timings: local read=0.016
+(16 rows)
+
+-- 换成全网日结，再认识 Hash Join 与 Merge Join
+SELECT count(*) AS parcel_count, sum(p.weight_g) AS grams
+FROM join_routes AS r
+JOIN join_parcels AS p ON p.route_id = r.route_id;
+ parcel_count |  grams  
+--------------+---------
+        24000 | 2508000
+(1 row)
+
+EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SUMMARY OFF)
+SELECT count(*) AS parcel_count, sum(p.weight_g) AS grams
+FROM join_routes AS r
+JOIN join_parcels AS p ON p.route_id = r.route_id;
+                                                   QUERY PLAN                                                    
+-----------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=637.59..637.60 rows=1 width=16) (actual rows=1.00 loops=1)
+   Buffers: local hit=147
+   ->  Hash Join  (cost=84.50..517.59 rows=24000 width=4) (actual rows=24000.00 loops=1)
+         Hash Cond: (p.route_id = r.route_id)
+         Buffers: local hit=147
+         ->  Seq Scan on join_parcels p  (cost=0.00..370.00 rows=24000 width=8) (actual rows=24000.00 loops=1)
+               Buffers: local hit=130
+         ->  Hash  (cost=47.00..47.00 rows=3000 width=4) (actual rows=3000.00 loops=1)
+               Buckets: 4096  Batches: 1  Memory Usage: 138kB
+               Buffers: local hit=17
+               ->  Seq Scan on join_routes r  (cost=0.00..47.00 rows=3000 width=4) (actual rows=3000.00 loops=1)
+                     Buffers: local hit=17
+ Planning:
+   Buffers: local hit=12
+(14 rows)
+
+SAVEPOINT compare_merge;
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_nestloop = off;
+EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SUMMARY OFF)
+SELECT count(*) AS parcel_count, sum(p.weight_g) AS grams
+FROM join_routes AS r
+JOIN join_parcels AS p ON p.route_id = r.route_id;
+                                                                QUERY PLAN                                                                
+------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=1150.07..1150.08 rows=1 width=16) (actual rows=1.00 loops=1)
+   Buffers: local hit=160 read=26
+   I/O Timings: local read=0.083
+   ->  Merge Join  (cost=0.57..1030.07 rows=24000 width=4) (actual rows=24000.00 loops=1)
+         Merge Cond: (r.route_id = p.route_id)
+         Buffers: local hit=160 read=26
+         I/O Timings: local read=0.083
+         ->  Index Only Scan using join_routes_pkey on join_routes r  (cost=0.28..109.28 rows=3000 width=4) (actual rows=3000.00 loops=1)
+               Heap Fetches: 3000
+               Index Searches: 1
+               Buffers: local hit=27
+         ->  Index Scan using join_parcels_route on join_parcels p  (cost=0.29..613.29 rows=24000 width=8) (actual rows=24000.00 loops=1)
+               Index Searches: 1
+               Buffers: local hit=133 read=26
+               I/O Timings: local read=0.083
+ Planning:
+   Buffers: local hit=12
+(17 rows)
+
+ROLLBACK TO SAVEPOINT compare_merge;
+-- 热门线路突然多了四千件，从第一处估错的节点查起
+SAVEPOINT before_rush;
+INSERT INTO join_parcels (parcel_id, route_id, weight_g)
+SELECT 24000 + n, 42, 200
+FROM generate_series(1, 4000) AS g(n);
+EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SUMMARY OFF)
+SELECT r.route_name, p.weight_g
+FROM join_routes AS r
+JOIN join_parcels AS p ON p.route_id = r.route_id
+WHERE r.route_id = 42;
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
+ Nested Loop  (cost=0.57..16.83 rows=9 width=15) (actual rows=4008.00 loops=1)
+   Buffers: local hit=32
+   ->  Index Scan using join_routes_pkey on join_routes r  (cost=0.28..8.30 rows=1 width=15) (actual rows=1.00 loops=1)
+         Index Cond: (route_id = 42)
+         Index Searches: 1
+         Buffers: local hit=3
+   ->  Index Scan using join_parcels_route on join_parcels p  (cost=0.29..8.44 rows=9 width=8) (actual rows=4008.00 loops=1)
+         Index Cond: (route_id = 42)
+         Index Searches: 1
+         Buffers: local hit=29
+ Planning:
+   Buffers: shared hit=3
+(12 rows)
+
+ANALYZE join_parcels;
+EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SUMMARY OFF)
+SELECT r.route_name, p.weight_g
+FROM join_routes AS r
+JOIN join_parcels AS p ON p.route_id = r.route_id
+WHERE r.route_id = 42;
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Nested Loop  (cost=55.63..305.83 rows=4008 width=15) (actual rows=4008.00 loops=1)
+   Buffers: local hit=32
+   ->  Index Scan using join_routes_pkey on join_routes r  (cost=0.28..8.30 rows=1 width=15) (actual rows=1.00 loops=1)
+         Index Cond: (route_id = 42)
+         Index Searches: 1
+         Buffers: local hit=3
+   ->  Bitmap Heap Scan on join_parcels p  (cost=55.35..257.45 rows=4008 width=8) (actual rows=4008.00 loops=1)
+         Recheck Cond: (route_id = 42)
+         Heap Blocks: exact=24
+         Buffers: local hit=29
+         ->  Bitmap Index Scan on join_parcels_route  (cost=0.00..54.35 rows=4008 width=0) (actual rows=4008.00 loops=1)
+               Index Cond: (route_id = 42)
+               Index Searches: 1
+               Buffers: local hit=5
+ Planning:
+   Buffers: shared hit=14, local hit=2
+(16 rows)
+
+SELECT p.route_id, count(*) AS parcels, sum(p.weight_g) AS grams
+FROM join_parcels AS p
+WHERE p.route_id IN (41, 42)
+GROUP BY p.route_id
+ORDER BY p.route_id;
+ route_id | parcels | grams  
+----------+---------+--------
+       41 |       8 |    836
+       42 |    4008 | 800836
+(2 rows)
+
+ROLLBACK TO SAVEPOINT before_rush;
+ANALYZE join_parcels;
+-- 动手一　给不存在的线路出具零件数回执
+WITH requested(route_id) AS (VALUES (2999), (3000), (3001))
+SELECT q.route_id, count(p.parcel_id) AS parcels,
+       coalesce(sum(p.weight_g), 0) AS grams
+FROM requested AS q
+LEFT JOIN join_parcels AS p ON p.route_id = q.route_id
+GROUP BY q.route_id
+ORDER BY q.route_id;
+ route_id | parcels | grams 
+----------+---------+-------
+     2999 |       8 |   836
+     3000 |       8 |   836
+     3001 |       0 |     0
+(3 rows)
+
+-- 动手二　每条线路只交出编号最大的两件
+SELECT r.route_id, newest.parcel_id
+FROM join_routes AS r
+JOIN LATERAL (
+    SELECT p.parcel_id
+    FROM join_parcels AS p
+    WHERE p.route_id = r.route_id
+    ORDER BY p.parcel_id DESC
+    LIMIT 2
+) AS newest ON true
+WHERE r.route_id BETWEEN 41 AND 42
+ORDER BY r.route_id, newest.parcel_id DESC;
+ route_id | parcel_id 
+----------+-----------
+       41 |       328
+       41 |       327
+       42 |       336
+       42 |       335
+(4 rows)
+
+EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SUMMARY OFF)
+SELECT r.route_id, newest.parcel_id
+FROM join_routes AS r
+JOIN LATERAL (
+    SELECT p.parcel_id
+    FROM join_parcels AS p
+    WHERE p.route_id = r.route_id
+    ORDER BY p.parcel_id DESC
+    LIMIT 2
+) AS newest ON true
+WHERE r.route_id BETWEEN 41 AND 42
+ORDER BY r.route_id, newest.parcel_id DESC;
+                                                                 QUERY PLAN                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------
+ Incremental Sort  (cost=17.10..25.49 rows=4 width=8) (actual rows=4.00 loops=1)
+   Sort Key: r.route_id, p.parcel_id DESC
+   Presorted Key: r.route_id
+   Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+   Buffers: local hit=14
+   ->  Nested Loop  (cost=8.79..25.39 rows=4 width=8) (actual rows=4.00 loops=1)
+         Buffers: local hit=14
+         ->  Index Only Scan using join_routes_pkey on join_routes r  (cost=0.28..8.32 rows=2 width=4) (actual rows=2.00 loops=1)
+               Index Cond: ((route_id >= 41) AND (route_id <= 42))
+               Heap Fetches: 2
+               Index Searches: 1
+               Buffers: local hit=3
+         ->  Limit  (cost=8.51..8.51 rows=2 width=4) (actual rows=2.00 loops=2)
+               Buffers: local hit=11
+               ->  Sort  (cost=8.51..8.53 rows=8 width=4) (actual rows=2.00 loops=2)
+                     Sort Key: p.parcel_id DESC
+                     Sort Method: top-N heapsort  Memory: 25kB
+                     Buffers: local hit=11
+                     ->  Index Scan using join_parcels_route on join_parcels p  (cost=0.29..8.43 rows=8 width=4) (actual rows=8.00 loops=2)
+                           Index Cond: (route_id = r.route_id)
+                           Index Searches: 2
+                           Buffers: local hit=11
+(22 rows)
+
+CREATE INDEX join_parcels_latest ON join_parcels (route_id, parcel_id DESC);
+EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SUMMARY OFF)
+SELECT r.route_id, newest.parcel_id
+FROM join_routes AS r
+JOIN LATERAL (
+    SELECT p.parcel_id
+    FROM join_parcels AS p
+    WHERE p.route_id = r.route_id
+    ORDER BY p.parcel_id DESC
+    LIMIT 2
+) AS newest ON true
+WHERE r.route_id BETWEEN 41 AND 42
+ORDER BY r.route_id, newest.parcel_id DESC;
+                                                                 QUERY PLAN                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------
+ Incremental Sort  (cost=9.86..19.24 rows=4 width=8) (actual rows=4.00 loops=1)
+   Sort Key: r.route_id, p.parcel_id DESC
+   Presorted Key: r.route_id
+   Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+   Buffers: local hit=7 read=2
+   I/O Timings: local read=0.006
+   ->  Nested Loop  (cost=0.57..19.13 rows=4 width=8) (actual rows=4.00 loops=1)
+         Buffers: local hit=7 read=2
+         I/O Timings: local read=0.006
+         ->  Index Only Scan using join_routes_pkey on join_routes r  (cost=0.28..8.32 rows=2 width=4) (actual rows=2.00 loops=1)
+               Index Cond: ((route_id >= 41) AND (route_id <= 42))
+               Heap Fetches: 2
+               Index Searches: 1
+               Buffers: local hit=3
+         ->  Limit  (cost=0.29..5.38 rows=2 width=4) (actual rows=2.00 loops=2)
+               Buffers: local hit=4 read=2
+               I/O Timings: local read=0.006
+               ->  Index Only Scan using join_parcels_latest on join_parcels p  (cost=0.29..20.68 rows=8 width=4) (actual rows=2.00 loops=2)
+                     Index Cond: (route_id = r.route_id)
+                     Heap Fetches: 4
+                     Index Searches: 2
+                     Buffers: local hit=4 read=2
+                     I/O Timings: local read=0.006
+ Planning:
+   Buffers: shared hit=4, local read=1
+   I/O Timings: local read=0.006
+(26 rows)
+
+-- 动手三　怎样识别一条看似省时的错误改写
+WITH correct AS (
+    SELECT r.route_id, p.parcel_id
+    FROM join_routes AS r JOIN join_parcels AS p ON p.route_id = r.route_id
+    WHERE r.route_id BETWEEN 41 AND 43
+), proposed AS (
+    SELECT r.route_id, p.parcel_id
+    FROM join_routes AS r JOIN join_parcels AS p ON p.parcel_id = r.route_id
+    WHERE r.route_id BETWEEN 41 AND 43
+)
+SELECT 'missing' AS difference, count(*) AS pairs
+FROM (SELECT * FROM correct EXCEPT ALL SELECT * FROM proposed) AS m
+UNION ALL
+SELECT 'unexpected', count(*)
+FROM (SELECT * FROM proposed EXCEPT ALL SELECT * FROM correct) AS u
+ORDER BY difference;
+ difference | pairs 
+------------+-------
+ missing    |    24
+ unexpected |     3
+(2 rows)
+
+ROLLBACK;

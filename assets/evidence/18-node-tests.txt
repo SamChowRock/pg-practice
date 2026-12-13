@@ -1,0 +1,22 @@
+
+> test
+> node --test test.js
+
+✔ empty page, validation, FK errors, retry after lost response (59.256417ms)
+✔ rollback across items and 20 checkouts for last unit (34.648209ms)
+✔ same payment, duplicate charge, late failure and consumer crash (24.254708ms)
+✔ payment competing with cancel, both sequential outcomes and mismatched amount (34.779167ms)
+✔ timestamp ties and page size preserve boundaries and bounded query counts (107.677917ms)
+✔ two sessions: snapshots, write skew and serializable retry signal (8.547625ms)
+✔ pool wait and reverse row locks yield distinct signals (1012.268166ms)
+✔ int8 and numeric survive JSON round trip (0.505ms)
+✔ keyset cursor carries a full-width int8 ID across a timestamp tie (6.281542ms)
+✔ split and merged SKU quantities share one checkout and honor int4 bounds (19.442625ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1403.581166

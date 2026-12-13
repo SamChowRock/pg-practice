@@ -1,0 +1,32 @@
+backup successfully verified
+ target_lsn 
+------------
+ 0/30001E8
+(1 row)
+
+damaged source
+ order_1001_cents | later_orders | sku_102 | ledger_rows 
+------------------+--------------+---------+-------------
+                1 |            1 |       3 |           5
+(1 row)
+
+freeze writes; approximate interval from before marker to freeze (s)
+ window_seconds 
+----------------
+          0.084
+(1 row)
+
+restored at before_price_error
+ order_1001_cents | later_orders | sku_102 | ledger_rows 
+------------------+--------------+---------+-------------
+            10000 |            0 |       4 |           4
+(1 row)
+
+verified later request reapplied
+ order_1001_cents | later_orders | sku_102 | ledger_rows 
+------------------+--------------+---------+-------------
+            10000 |            1 |       3 |           5
+(1 row)
+
+amount, inventory, reservation/release differences: 0 rows in each check
+write freeze through business checks: 1s (local drill)

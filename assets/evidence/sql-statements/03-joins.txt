@@ -1,0 +1,213 @@
+-- 第 03 章　JOIN 怎样配对，从键到结果行
+-- 在课程库的同一连接中按顺序执行。
+-- 从两张表给每种规格印一张价签
+SELECT s.id AS sku_id, s.sku_code, s.product_id,
+       p.id AS matched_product_id, p.name
+FROM public.skus AS s
+JOIN public.products AS p ON p.id = s.product_id
+WHERE s.id IN (101, 102, 103)
+ORDER BY s.id;
+ sku_id |  sku_code  | product_id | matched_product_id |   name   
+--------+------------+------------+--------------------+----------
+    101 | BEAN-250   |         10 |                 10 | 咖啡豆
+    102 | FILTER-100 |         20 |                 20 | 手冲滤纸
+    103 | CUP-WHITE  |         30 |                 30 | 搪瓷杯
+(3 rows)
+
+SELECT s.id AS sku_id, p.id AS product_id
+FROM public.skus AS s
+JOIN public.products AS p ON p.id = s.id
+WHERE s.id IN (101, 102, 103)
+ORDER BY s.id;
+ sku_id | product_id 
+--------+------------
+(0 rows)
+
+-- CROSS JOIN 给两天的货架排六次盘点
+SELECT d.day AS stock_day, s.sku_code
+FROM (VALUES (DATE '2026-03-01'), (DATE '2026-03-02')) AS d(day)
+CROSS JOIN public.skus AS s
+WHERE s.id IN (101, 102, 103)
+ORDER BY d.day, s.id;
+ stock_day  |  sku_code  
+------------+------------
+ 2026-03-01 | BEAN-250
+ 2026-03-01 | FILTER-100
+ 2026-03-01 | CUP-WHITE
+ 2026-03-02 | BEAN-250
+ 2026-03-02 | FILTER-100
+ 2026-03-02 | CUP-WHITE
+(6 rows)
+
+-- 在十六个格子里找出四个匹配
+SELECT q.ticket_no, q.sku_id AS requested_sku,
+       b.bin_code, b.sku_id AS stocked_sku,
+       q.sku_id = b.sku_id AS same_sku
+FROM (VALUES (11, 101), (12, 101), (13, 102), (14, NULL::integer)) AS q(ticket_no, sku_id)
+CROSS JOIN (VALUES ('A', 101), ('B', 101), ('C', 103), ('D', NULL::integer)) AS b(bin_code, sku_id)
+ORDER BY q.ticket_no, b.bin_code;
+ ticket_no | requested_sku | bin_code | stocked_sku | same_sku 
+-----------+---------------+----------+-------------+----------
+        11 |           101 | A        |         101 | t
+        11 |           101 | B        |         101 | t
+        11 |           101 | C        |         103 | f
+        11 |           101 | D        |        NULL | NULL
+        12 |           101 | A        |         101 | t
+        12 |           101 | B        |         101 | t
+        12 |           101 | C        |         103 | f
+        12 |           101 | D        |        NULL | NULL
+        13 |           102 | A        |         101 | f
+        13 |           102 | B        |         101 | f
+        13 |           102 | C        |         103 | f
+        13 |           102 | D        |        NULL | NULL
+        14 |          NULL | A        |         101 | NULL
+        14 |          NULL | B        |         101 | NULL
+        14 |          NULL | C        |         103 | NULL
+        14 |          NULL | D        |        NULL | NULL
+(16 rows)
+
+SELECT q.ticket_no, b.bin_code, q.sku_id
+FROM (VALUES (11, 101), (12, 101), (13, 102), (14, NULL::integer)) AS q(ticket_no, sku_id)
+JOIN (VALUES ('A', 101), ('B', 101), ('C', 103), ('D', NULL::integer)) AS b(bin_code, sku_id)
+  ON q.sku_id = b.sku_id
+ORDER BY q.ticket_no, b.bin_code;
+ ticket_no | bin_code | sku_id 
+-----------+----------+--------
+        11 | A        |    101
+        11 | B        |    101
+        12 | A        |    101
+        12 | B        |    101
+(4 rows)
+
+-- 商品、库存、订单明细各允许几条匹配
+SELECT s.id AS sku_id, s.sku_code, v.available_qty
+FROM public.skus AS s
+JOIN public.inventory AS v ON v.sku_id = s.id
+WHERE s.id IN (101, 102, 103)
+ORDER BY s.id;
+ sku_id |  sku_code  | available_qty 
+--------+------------+---------------
+    101 | BEAN-250   |             7
+    102 | FILTER-100 |             4
+    103 | CUP-WHITE  |             1
+(3 rows)
+
+SELECT o.id AS order_id, s.id AS sku_id, s.sku_code, i.quantity
+FROM public.orders AS o
+JOIN public.order_items AS i ON i.order_id = o.id
+JOIN public.skus AS s ON s.id = i.sku_id
+WHERE o.id IN (1001, 1002, 1003)
+ORDER BY o.id, s.id;
+ order_id | sku_id |  sku_code  | quantity 
+----------+--------+------------+----------
+     1001 |    101 | BEAN-250   |        2
+     1001 |    102 | FILTER-100 |        1
+     1002 |    101 | BEAN-250   |        1
+     1003 |    102 | FILTER-100 |        1
+(4 rows)
+
+-- 两笔订单的咖啡豆，怎样找回各自的库存占用
+SELECT i.order_id AS sold_on, m.order_id AS reserved_for,
+       i.quantity, m.delta
+FROM public.order_items AS i
+JOIN public.stock_movements AS m
+  ON m.sku_id = i.sku_id AND m.reason = 'reserve'
+WHERE i.sku_id = 101 AND i.order_id IN (1001, 1002)
+  AND m.order_id IN (1001, 1002)
+ORDER BY i.order_id, m.order_id;
+ sold_on | reserved_for | quantity | delta 
+---------+--------------+----------+-------
+    1001 |         1001 |        2 |    -2
+    1001 |         1002 |        2 |    -1
+    1002 |         1001 |        1 |    -2
+    1002 |         1002 |        1 |    -1
+(4 rows)
+
+SELECT i.order_id, i.sku_id, i.quantity, m.delta,
+       i.quantity + m.delta AS difference_qty
+FROM public.order_items AS i
+JOIN public.stock_movements AS m
+  ON m.order_id = i.order_id AND m.sku_id = i.sku_id
+ AND m.reason = 'reserve'
+WHERE i.order_id IN (1001, 1002, 1003)
+ORDER BY i.order_id, i.sku_id;
+ order_id | sku_id | quantity | delta | difference_qty 
+----------+--------+----------+-------+----------------
+     1001 |    101 |        2 |    -2 |              0
+     1001 |    102 |        1 |    -1 |              0
+     1002 |    101 |        1 |    -1 |              0
+     1003 |    102 |        1 |    -1 |              0
+(4 rows)
+
+-- USING 写明用哪些同名列，NATURAL 会随输入改变
+SELECT *
+FROM (VALUES (51, 'open'), (52, 'open')) AS w(job_id, status)
+JOIN (VALUES (51, 2), (52, 1)) AS p(job_id, boxes) USING (job_id)
+ORDER BY w.job_id;
+ job_id | status | boxes 
+--------+--------+-------
+     51 | open   |     2
+     52 | open   |     1
+(2 rows)
+
+SELECT *
+FROM (VALUES (51, 'open'), (52, 'open')) AS w(job_id, status)
+NATURAL JOIN (VALUES (51, 2), (52, 1)) AS p(job_id, boxes)
+ORDER BY w.job_id;
+ job_id | status | boxes 
+--------+--------+-------
+     51 | open   |     2
+     52 | open   |     1
+(2 rows)
+
+SELECT *
+FROM (VALUES (51, 'open'), (52, 'open')) AS w(job_id, status)
+NATURAL JOIN (VALUES (51, 2, 'packed'), (52, 1, 'open')) AS p(job_id, boxes, status)
+ORDER BY w.job_id;
+ job_id | status | boxes 
+--------+--------+-------
+     52 | open   |     1
+(1 row)
+
+-- 练习　核对成交价、同单搭配和分箱
+SELECT i.order_id, s.sku_code, i.quantity,
+       i.unit_price_cents AS sold_cents, s.current_price_cents AS tag_cents,
+       (s.current_price_cents - i.unit_price_cents) * i.quantity AS extra_cents
+FROM public.order_items AS i
+JOIN public.skus AS s ON s.id = i.sku_id
+WHERE i.order_id IN (1001, 1002, 1003)
+ORDER BY i.order_id, i.sku_id;
+ order_id |  sku_code  | quantity | sold_cents | tag_cents | extra_cents 
+----------+------------+----------+------------+-----------+-------------
+     1001 | BEAN-250   |        2 |       3000 |      3500 |        1000
+     1001 | FILTER-100 |        1 |       4000 |      4000 |           0
+     1002 | BEAN-250   |        1 |       3500 |      3500 |           0
+     1003 | FILTER-100 |        1 |       4000 |      4000 |           0
+(4 rows)
+
+SELECT a.order_id, a.sku_id AS first_sku, b.sku_id AS second_sku
+FROM public.order_items AS a
+JOIN public.order_items AS b
+  ON b.order_id = a.order_id AND a.sku_id < b.sku_id
+WHERE a.order_id IN (1001, 1002, 1003)
+ORDER BY a.order_id, a.sku_id, b.sku_id;
+ order_id | first_sku | second_sku 
+----------+-----------+------------
+     1001 |       101 |        102
+(1 row)
+
+WITH tickets(shop_id, local_no) AS (VALUES (1, 7), (1, 8), (2, 7)),
+     parcels(shop_id, local_no, parcel_no) AS (
+         VALUES (1, 7, 'P11'), (1, 7, 'P12'), (2, 7, 'P21'), (2, 8, 'P22')
+     )
+SELECT t.shop_id AS order_shop, t.local_no, p.shop_id AS parcel_shop, p.parcel_no
+FROM tickets AS t
+JOIN parcels AS p ON p.shop_id = t.shop_id AND p.local_no = t.local_no
+ORDER BY t.shop_id, t.local_no, p.parcel_no;
+ order_shop | local_no | parcel_shop | parcel_no 
+------------+----------+-------------+-----------
+          1 |        7 |           1 | P11
+          1 |        7 |           1 | P12
+          2 |        7 |           2 | P21
+(3 rows)
+

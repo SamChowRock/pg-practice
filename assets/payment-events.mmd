@@ -1,0 +1,43 @@
+erDiagram
+    orders ||..o{ payment_attempts : "记录渠道尝试"
+    orders ||..o{ payment_events : "接收渠道通知"
+    orders ||..o| outbox_events : "产生已付款事件"
+    outbox_events ||--o{ processed_events : "按消费者去重"
+    outbox_events ||..o{ delivery_receipts : "送达收件箱"
+
+    orders {
+        bigint id PK
+        text status
+        bigint total_cents
+    }
+    payment_attempts {
+        bigint id PK
+        bigint order_id FK
+        text provider
+        text provider_ref
+        timestamptz applied_at
+    }
+    payment_events {
+        text provider PK
+        text event_id PK
+        bigint order_id FK
+        text provider_ref
+    }
+    outbox_events {
+        bigint id PK
+        bigint order_id FK
+        text kind
+        uuid lease_token
+        timestamptz sent_at
+    }
+    processed_events {
+        text consumer PK
+        bigint event_id PK, FK
+        timestamptz processed_at
+    }
+    delivery_receipts {
+        bigint id PK
+        text consumer
+        bigint event_id FK
+        text message
+    }

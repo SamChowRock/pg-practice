@@ -1,0 +1,60 @@
+erDiagram
+    customers ||..o{ orders : "提交"
+    orders ||--|{ order_items : "包含"
+    products ||..o{ skus : "提供规格"
+    skus ||--o{ order_items : "售出"
+    skus ||--o| inventory : "建立库存余额"
+    skus ||..o{ stock_movements : "记录数量变动"
+    order_items |o..o{ stock_movements : "关联占用或释放"
+    orders ||..o{ payment_attempts : "发起支付"
+
+    customers {
+        bigint id PK
+        text display_name
+    }
+    products {
+        bigint id PK
+        text name
+    }
+    skus {
+        bigint id PK
+        bigint product_id FK
+        text sku_code UK
+        bigint current_price_cents
+    }
+    inventory {
+        bigint sku_id PK, FK
+        integer available_qty
+    }
+    orders {
+        bigint id PK
+        bigint customer_id FK
+        text checkout_key
+        text request_hash
+        text status
+        bigint total_cents
+        timestamptz created_at
+        timestamptz paid_at
+    }
+    order_items {
+        bigint order_id PK, FK
+        bigint sku_id PK, FK
+        integer quantity
+        bigint unit_price_cents
+    }
+    stock_movements {
+        bigint id PK
+        bigint sku_id FK
+        bigint order_id FK "期初与补货时为空"
+        integer delta
+        text reason
+    }
+    payment_attempts {
+        bigint id PK
+        bigint order_id FK
+        text provider
+        text provider_ref
+        text provider_status
+        bigint amount_cents
+        timestamptz applied_at
+    }

@@ -1,0 +1,41 @@
+erDiagram
+    d28_sales ||--o{ d28_sold_lines : "售出"
+    d28_sales ||..o{ d28_returns : "申请"
+    d28_returns ||--o{ d28_return_lines : "列出"
+    d28_sold_lines ||..o{ d28_return_lines : "原售出行"
+    d28_return_lines ||..o{ d28_receipts : "分次到货"
+    d28_warehouses ||--o{ d28_receipts : "扫描"
+
+    d28_sales {
+        bigint order_id PK
+    }
+    d28_sold_lines {
+        bigint order_id PK, FK
+        bigint sku_id PK
+        integer sold_units
+        bigint sold_unit_cents
+    }
+    d28_returns {
+        bigint return_id PK
+        bigint order_id FK
+        text request_key
+    }
+    d28_return_lines {
+        bigint return_id PK, FK
+        bigint order_id FK
+        bigint sku_id PK, FK
+        integer requested_units
+    }
+    d28_warehouses {
+        text warehouse_code PK
+    }
+    d28_receipts {
+        text warehouse_code PK, FK
+        bigint scan_no PK
+        bigint return_id FK
+        bigint sku_id FK
+        integer received_units
+        timestamptz received_at
+        timestamptz inspected_at
+        text inspection_result "质检升级后"
+    }

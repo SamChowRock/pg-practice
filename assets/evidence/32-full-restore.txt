@@ -1,0 +1,3 @@
+logical restore: 3 order rows
+full restore: 12 tables; first checkout id | cents | units | unit price | remaining
+1004|4000|1|4000|3

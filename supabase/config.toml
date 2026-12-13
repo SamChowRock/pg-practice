@@ -1,0 +1,16 @@
+project_id = "pg-practice-orders"
+
+[api]
+port = 58321
+schemas = ["public"]
+
+[db]
+port = 58322
+shadow_port = 58320
+major_version = 17
+
+[db.seed]
+enabled = false
+
+[studio]
+port = 58323

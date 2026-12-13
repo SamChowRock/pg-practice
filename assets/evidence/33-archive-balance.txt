@@ -1,0 +1,4 @@
+sku | archived opening | online change | reconstructed balance | live balance
+101|10|-3|7|7
+102|5|-1|4|4
+103|1|0|1|1

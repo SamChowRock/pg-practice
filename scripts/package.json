@@ -1,0 +1,13 @@
+{
+  "name": "pg-practice-reader",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build-reader.mjs"
+  },
+  "devDependencies": {
+    "github-slugger": "2.0.0",
+    "marked": "17.0.5",
+    "shiki": "4.6.1"
+  }
+}

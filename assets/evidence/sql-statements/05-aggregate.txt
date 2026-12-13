@@ -1,0 +1,154 @@
+-- 第 05 章　GROUP BY 与聚合函数，给仓库写一张盘点表
+-- 在课程库的同一连接中按顺序执行。
+-- 八条流水压成一行
+SELECT sku_id, reason, order_id, delta
+FROM public.stock_movements
+ORDER BY sku_id, created_at, id;
+ sku_id | reason  | order_id | delta 
+--------+---------+----------+-------
+    101 | opening |     NULL |    10
+    101 | reserve |     1001 |    -2
+    101 | reserve |     1002 |    -1
+    102 | opening |     NULL |     5
+    102 | reserve |     1001 |    -1
+    102 | reserve |     1003 |    -1
+    102 | release |     1003 |     1
+    103 | opening |     NULL |     1
+(8 rows)
+
+SELECT count(*) AS movements,
+       count(order_id) AS movements_with_order,
+       sum(delta) AS net_units,
+       round(avg(delta), 2) AS mean_change,
+       min(delta) AS smallest_change,
+       max(delta) AS largest_change
+FROM public.stock_movements;
+ movements | movements_with_order | net_units | mean_change | smallest_change | largest_change 
+-----------+----------------------+-----------+-------------+-----------------+----------------
+         8 |                    5 |        12 |        1.50 |              -2 |             10
+(1 row)
+
+-- 一行代表谁，由分组列决定
+SELECT sku_id, count(*) AS movements, sum(delta) AS balance_units,
+       min(delta) AS smallest_change, max(delta) AS largest_change
+FROM public.stock_movements
+GROUP BY sku_id
+ORDER BY sku_id;
+ sku_id | movements | balance_units | smallest_change | largest_change 
+--------+-----------+---------------+-----------------+----------------
+    101 |         3 |             7 |              -2 |             10
+    102 |         4 |             4 |              -1 |              5
+    103 |         1 |             1 |               1 |              1
+(3 rows)
+
+-- WHERE 筛流水，HAVING 筛汇总后的规格
+SELECT sku_id, count(*) AS reserve_actions,
+       sum(-delta::bigint) AS reserved_units
+FROM public.stock_movements
+WHERE reason = 'reserve'
+GROUP BY sku_id
+HAVING sum(-delta::bigint) >= 2
+ORDER BY sku_id;
+ sku_id | reserve_actions | reserved_units 
+--------+-----------------+----------------
+    101 |               2 |              3
+    102 |               2 |              2
+(2 rows)
+
+SELECT sku_id, sum(delta) AS balance_units,
+       coalesce(sum(-delta::bigint) FILTER (WHERE reason = 'reserve'), 0) AS reserved_units,
+       coalesce(sum(delta) FILTER (WHERE reason = 'release'), 0) AS released_units
+FROM public.stock_movements
+GROUP BY sku_id
+ORDER BY sku_id;
+ sku_id | balance_units | reserved_units | released_units 
+--------+---------------+----------------+----------------
+    101 |             7 |              3 |              0
+    102 |             4 |              2 |              1
+    103 |             1 |              0 |              0
+(3 rows)
+
+-- 空值、零和根本没有这一组
+SELECT count(*) AS trays, count(grams) AS weighed,
+       sum(grams) AS known_grams, round(avg(grams), 1) AS mean_grams,
+       min(grams) AS lightest, max(grams) AS heaviest
+FROM (VALUES (NULL::integer), (0), (90)) AS weighing(grams);
+ trays | weighed | known_grams | mean_grams | lightest | heaviest 
+-------+---------+-------------+------------+----------+----------
+     3 |       2 |          90 |       45.0 |        0 |       90
+(1 row)
+
+SELECT count(*) AS restocks, sum(delta) AS restocked_units
+FROM public.stock_movements
+WHERE reason = 'restock';
+ restocks | restocked_units 
+----------+-----------------
+        0 |            NULL
+(1 row)
+
+SELECT sku_id, count(*) AS restocks, sum(delta) AS restocked_units
+FROM public.stock_movements
+WHERE reason = 'restock'
+GROUP BY sku_id
+ORDER BY sku_id;
+ sku_id | restocks | restocked_units 
+--------+----------+-----------------
+(0 rows)
+
+SELECT s.id AS sku_id, count(m.id) AS restocks,
+       coalesce(sum(m.delta), 0) AS restocked_units
+FROM public.skus AS s
+LEFT JOIN public.stock_movements AS m
+  ON m.sku_id = s.id AND m.reason = 'restock'
+GROUP BY s.id
+ORDER BY s.id;
+ sku_id | restocks | restocked_units 
+--------+----------+-----------------
+    101 |        0 |               0
+    102 |        0 |               0
+    103 |        0 |               0
+(3 rows)
+
+-- 平均每张订单拣几件，分母从哪里来
+SELECT count(*) AS actions, count(DISTINCT order_id) AS orders_with_reserve,
+       sum(-delta::bigint) AS units,
+       round(avg(-delta::bigint), 2) AS units_per_action,
+       round(sum(-delta::bigint) / nullif(count(DISTINCT order_id), 0), 2) AS units_per_order
+FROM public.stock_movements
+WHERE reason = 'reserve';
+ actions | orders_with_reserve | units | units_per_action | units_per_order 
+---------+---------------------+-------+------------------+-----------------
+       4 |                   3 |     5 |             1.25 |            1.67
+(1 row)
+
+-- 练习一　找出发生过释放且净变动为零的订单
+SELECT order_id, count(*) AS actions, sum(delta) AS net_units
+FROM public.stock_movements
+WHERE order_id IS NOT NULL
+GROUP BY order_id
+HAVING count(*) FILTER (WHERE reason = 'release') > 0
+   AND sum(delta) = 0
+ORDER BY order_id;
+ order_id | actions | net_units 
+----------+---------+-----------
+     1003 |       2 |         0
+(1 row)
+
+-- 练习二　给每种规格算按件数计的取消比例
+SELECT s.id AS sku_id,
+       coalesce(sum(i.quantity), 0) AS ordered_units,
+       coalesce(sum(i.quantity) FILTER (WHERE o.status = 'cancelled'), 0) AS cancelled_units,
+       round(100.0 * coalesce(sum(i.quantity) FILTER (WHERE o.status = 'cancelled'), 0)
+             / nullif(sum(i.quantity), 0), 1) AS cancelled_pct
+FROM public.skus AS s
+LEFT JOIN public.order_items AS i ON i.sku_id = s.id
+LEFT JOIN public.orders AS o ON o.id = i.order_id
+GROUP BY s.id
+ORDER BY s.id;
+ sku_id | ordered_units | cancelled_units | cancelled_pct 
+--------+---------------+-----------------+---------------
+    101 |             3 |               0 |           0.0
+    102 |             2 |               1 |          50.0
+    103 |             0 |               0 |          NULL
+(3 rows)
+

@@ -1,0 +1,12 @@
+NOTICE:  created replication slot "course_cash_sub" on publisher
+initial subscriber totals
+2026-03-01|10000
+2026-03-02|4000
+paused: publisher and subscriber event counts
+3|2
+caught up: subscriber totals
+2026-03-01|9500
+2026-03-02|4000
+source then target: identity sequence last value and is_called
+43|t
+41|f
