@@ -114,14 +114,31 @@ SELECT slip_no, state FROM lesson09_slip ORDER BY slip_no;
 COMMIT;
 
 -- 练习一　两步调拨，不能只增加目的货位
+-- 先试一笔库存不足的调拨
 BEGIN;
 UPDATE pick_bin SET remaining = remaining - 13
 WHERE bin_id = 1 AND remaining >= 13
 RETURNING bin_id, remaining;
+
 ROLLBACK;
+SELECT bin_id, remaining FROM pick_bin ORDER BY bin_id;
+
+-- 扣到了货，扫描的目的地却不存在
+BEGIN;
+UPDATE pick_bin SET remaining = remaining - 4
+WHERE bin_id = 1 AND remaining >= 4
+RETURNING bin_id, old.remaining AS before_qty, new.remaining AS after_qty;
+
+UPDATE pick_bin SET remaining = remaining + 4
+WHERE bin_id = 3
+RETURNING bin_id, old.remaining AS before_qty, new.remaining AS after_qty;
 
 SELECT bin_id, remaining FROM pick_bin ORDER BY bin_id;
 
+ROLLBACK;
+SELECT bin_id, remaining FROM pick_bin ORDER BY bin_id;
+
+-- 重扫后再做一笔
 BEGIN;
 UPDATE pick_bin SET remaining = remaining - 4
 WHERE bin_id = 1 AND remaining >= 4
@@ -132,7 +149,17 @@ WHERE bin_id = 2
 RETURNING bin_id, old.remaining AS before_qty, new.remaining AS after_qty;
 
 SELECT count(*) AS bins, sum(remaining) AS total_remaining FROM pick_bin;
+
+DO $check$
+BEGIN
+    IF (SELECT count(*) FROM pick_bin WHERE bin_id IN (1, 2) AND remaining = 8) <> 2 THEN
+        RAISE EXCEPTION '请检查两个货位的调拨回执';
+    END IF;
+END;
+$check$;
+
 COMMIT;
+SELECT bin_id, remaining FROM pick_bin ORDER BY bin_id;
 
 -- 练习二　盘点给出绝对值，重复核对应改几行
 BEGIN;
@@ -214,4 +241,5 @@ ON CONFLICT (ref) DO NOTHING
 RETURNING ref, desk, copies;
 ROLLBACK TO SAVEPOINT before_late_file;
 SELECT ref, copies FROM recap_job ORDER BY ref;
+
 ROLLBACK;

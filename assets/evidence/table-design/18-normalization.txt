@@ -23,7 +23,7 @@ INSERT INTO receipt_wide VALUES
 SELECT order_id, sku, quantity, sold_unit_cents
 FROM receipt_wide
 ORDER BY order_id, sku;
- order_id |  sku   | quantity | sold_unit_cents 
+ order_id |  sku   | quantity | sold_unit_cents
 ----------+--------+----------+-----------------
       701 | BEAN   |        2 |            3000
       701 | FILTER |        1 |            1000
@@ -41,7 +41,7 @@ SELECT brand_code, count(*) AS copies,
 FROM receipt_wide
 GROUP BY brand_code
 HAVING count(DISTINCT brand_name) > 1;
- brand_code | copies | different_names 
+ brand_code | copies | different_names
 ------------+--------+-----------------
  B1         |      3 |               2
 (1 row)
@@ -49,7 +49,7 @@ HAVING count(DISTINCT brand_name) > 1;
 DELETE FROM receipt_wide WHERE order_id = 702;
 SELECT count(*) AS cup_catalog_rows
 FROM receipt_wide WHERE sku = 'CUP';
- cup_catalog_rows 
+ cup_catalog_rows
 ------------------
                 0
 (1 row)
@@ -86,7 +86,7 @@ SELECT brand_code, brand_name, count(*) AS sku_count
 FROM catalog_sku
 GROUP BY brand_code, brand_name
 ORDER BY brand_code;
- brand_code | brand_name | sku_count 
+ brand_code | brand_name | sku_count
 ------------+------------+-----------
  B1         | 山岚       |         2
  B2         | 石桥       |         1
@@ -102,6 +102,22 @@ SELECT DISTINCT brand_code, brand_name FROM catalog_sku;
 ALTER TABLE catalog_sku
     ADD FOREIGN KEY (brand_code) REFERENCES brand (brand_code);
 ALTER TABLE catalog_sku DROP COLUMN brand_name;
+-- 一名专员能在两家店轮值，排班表符合 BCNF 吗
+-- 每张表都守住了自己的键
+WITH staff(person, job) AS (
+    VALUES ('小杨', '质检'), ('小陈', '点收'), ('小周', '质检')
+), roster(shop, person) AS (
+    VALUES ('东店', '小杨'), ('西店', '小杨'), ('东店', '小陈'), ('东店', '小周')
+)
+SELECT r.shop, s.job, count(*) AS people
+FROM roster AS r JOIN staff AS s USING (person)
+GROUP BY r.shop, s.job
+HAVING count(*) > 1;
+ shop | job  | people
+------+------+--------
+ 东店 | 质检 |      2
+(1 row)
+
 -- 把四张表连回去，检验少了什么、多了什么
 CREATE TEMP VIEW receipt_rebuilt AS
 SELECT l.order_id, o.ordered_on, l.sku, s.sku_name,
@@ -120,7 +136,7 @@ WITH missing AS (
 SELECT (SELECT count(*) FROM missing) AS missing_rows,
        (SELECT count(*) FROM extra) AS extra_rows;
 SELECT missing_rows, extra_rows FROM receipt_difference;
- missing_rows | extra_rows 
+ missing_rows | extra_rows
 --------------+------------
             0 |          0
 (1 row)
@@ -135,7 +151,7 @@ FROM goods AS g JOIN terms AS t ON t.order_id = g.order_id
 EXCEPT ALL
 SELECT sku, quantity, sold_unit_cents FROM sale_line WHERE order_id = 701
 ORDER BY sku;
-  sku   | quantity | sold_unit_cents 
+  sku   | quantity | sold_unit_cents
 --------+----------+-----------------
  BEAN   |        1 |            1000
  FILTER |        2 |            3000
@@ -176,7 +192,7 @@ WITH missing AS (
 SELECT (SELECT count(*) FROM return_combinations) AS rebuilt_rows,
        (SELECT count(*) FROM missing) AS missing_rows,
        (SELECT count(*) FROM extra) AS extra_rows;
- rebuilt_rows | missing_rows | extra_rows 
+ rebuilt_rows | missing_rows | extra_rows
 --------------+--------------+------------
             4 |            0 |          0
 (1 row)
@@ -185,7 +201,7 @@ SAVEPOINT add_return_sku;
 INSERT INTO return_sku VALUES ('N', 'FILTER'), ('S', 'CUP');
 SELECT shop_code, sku, channel FROM return_combinations
 WHERE shop_code = 'N' AND sku = 'FILTER' ORDER BY channel;
- shop_code |  sku   | channel 
+ shop_code |  sku   | channel
 -----------+--------+---------
  N         | FILTER | APP
  N         | FILTER | DESK
@@ -194,7 +210,7 @@ WHERE shop_code = 'N' AND sku = 'FILTER' ORDER BY channel;
 SELECT (SELECT count(*) FROM return_sku WHERE shop_code = 'S') AS listed_skus,
        (SELECT count(*) FROM return_channel WHERE shop_code = 'S') AS open_channels,
        (SELECT count(*) FROM return_combinations WHERE shop_code = 'S') AS allowed_pairs;
- listed_skus | open_channels | allowed_pairs 
+ listed_skus | open_channels | allowed_pairs
 -------------+---------------+---------------
            1 |             0 |             0
 (1 row)
@@ -213,7 +229,7 @@ SELECT shop_code, sku, channel FROM rules_from_two_lists
 EXCEPT
 SELECT shop_code, sku, channel FROM return_rule
 ORDER BY shop_code, sku, channel;
- shop_code | sku | channel 
+ shop_code | sku | channel
 -----------+-----+---------
  N         | CUP | APP
 (1 row)
@@ -231,14 +247,14 @@ FROM sale_line AS l
 JOIN catalog_sku AS s ON s.sku = l.sku
 GROUP BY l.order_id
 ORDER BY l.order_id;
- order_id | receipt_cents | at_today_cents 
+ order_id | receipt_cents | at_today_cents
 ----------+---------------+----------------
       701 |          7000 |           9200
       702 |          5800 |           6500
 (2 rows)
 
 SELECT missing_rows, extra_rows FROM receipt_difference;
- missing_rows | extra_rows 
+ missing_rows | extra_rows
 --------------+------------
             2 |          2
 (1 row)
@@ -263,13 +279,13 @@ FROM expected_order_total AS e
 LEFT JOIN order_total_cache AS c ON c.order_id = e.order_id
 WHERE c.item_cents IS DISTINCT FROM e.item_cents
 ORDER BY e.order_id;
- order_id | cached_cents | rebuilt_cents 
+ order_id | cached_cents | rebuilt_cents
 ----------+--------------+---------------
       703 |            0 |          2200
 (1 row)
 
 SELECT order_id FROM sale_order WHERE order_id = 703 FOR UPDATE;
- order_id 
+ order_id
 ----------
       703
 (1 row)
@@ -279,7 +295,7 @@ SELECT order_id, item_cents FROM expected_order_total WHERE order_id = 703
 ON CONFLICT (order_id) DO UPDATE SET item_cents = EXCLUDED.item_cents
 WHERE c.item_cents IS DISTINCT FROM EXCLUDED.item_cents
 RETURNING c.order_id, c.item_cents;
- order_id | item_cents 
+ order_id | item_cents
 ----------+------------
       703 |       2200
 (1 row)
@@ -308,7 +324,7 @@ JOIN supplier AS s ON s.supplier_id = q.supplier_id
 WHERE q.supplier_id = 'A' AND q.sku = 'BEAN' AND q.min_quantity <= 12
 ORDER BY q.min_quantity DESC
 LIMIT 1;
- supplier_name | sku  | min_quantity | unit_cents 
+ supplier_name | sku  | min_quantity | unit_cents
 ---------------+------+--------------+------------
  甲供货商      | BEAN |           10 |       2400
 (1 row)
@@ -337,7 +353,7 @@ SET cached_points = a.cached_points + n.delta_points
 FROM accepted AS n
 WHERE a.member_id = n.member_id
 RETURNING a.member_id, a.cached_points;
- member_id | cached_points 
+ member_id | cached_points
 -----------+---------------
 (0 rows)
 
@@ -347,7 +363,7 @@ FROM points_account AS a
 LEFT JOIN points_event AS e ON e.member_id = a.member_id
 GROUP BY a.member_id, a.cached_points, a.opening_points
 ORDER BY a.member_id;
- member_id | cached_points | rebuilt_points 
+ member_id | cached_points | rebuilt_points
 -----------+---------------+----------------
         17 |           130 |            110
         18 |            40 |             40

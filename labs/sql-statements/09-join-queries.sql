@@ -34,6 +34,7 @@ LEFT JOIN sample_items AS i ON i.order_id = p.id
 ORDER BY p.created_at DESC, p.id DESC, i.sku_id;
 
 -- 把每张订单交付为一行，明细装进 JSON 数组
+-- 没有商品的卡片该返回什么
 WITH orders(id) AS (VALUES (44)),
      items(order_id, sku_id) AS (VALUES (43, 101))
 SELECT jsonb_agg(i.sku_id) AS raw_skus,
@@ -45,6 +46,7 @@ FROM orders AS o
 LEFT JOIN items AS i ON i.order_id = o.id
 GROUP BY o.id;
 
+-- 一张订单占一行，下一页从哪里接
 WITH sample_orders(id, customer_id, created_at) AS (
     VALUES (41, 1, TIMESTAMPTZ '2026-03-01 09:00+08'),
            (42, 2, TIMESTAMPTZ '2026-03-02 10:00+08'),
@@ -57,7 +59,7 @@ WITH sample_orders(id, customer_id, created_at) AS (
     ORDER BY created_at DESC, id DESC
     LIMIT 2
 )
-SELECT p.id::text AS order_id,
+SELECT p.id::text AS order_id, p.created_at,
        COALESCE(
            jsonb_agg(jsonb_build_object('sku_id', i.sku_id::text, 'quantity', i.quantity)
                      ORDER BY i.sku_id) FILTER (WHERE i.order_id IS NOT NULL),

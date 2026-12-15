@@ -154,6 +154,7 @@ ON d28_receipts (warehouse_code, received_at, scan_no)
 WHERE inspected_at IS NULL;
 
 -- 给已经运行的系统增加质检结果
+-- 一袋完好，一袋破损，能共用一条记录吗
 ALTER TABLE d28_receipts ADD COLUMN inspection_result text;
 ALTER TABLE d28_receipts ADD CONSTRAINT d28_result_value
     CHECK (inspection_result IN ('pass', 'damaged')) NOT VALID;
@@ -163,14 +164,17 @@ SET inspected_at = timestamptz '2026-03-05 10:00+08', inspection_result = 'pass'
 WHERE warehouse_code = 'E' AND scan_no = 502 AND inspected_at IS NULL
 RETURNING warehouse_code, scan_no, inspection_result;
 
+-- 怎样找出两种不完整的记录
 ALTER TABLE d28_receipts ADD CONSTRAINT d28_result_pair
     CHECK ((inspected_at IS NULL) = (inspection_result IS NULL)) NOT VALID;
 
-SELECT warehouse_code, scan_no
+SELECT warehouse_code, scan_no,
+       CASE WHEN inspected_at IS NULL THEN '缺质检时间' ELSE '缺质检结论' END AS missing
 FROM d28_receipts
-WHERE inspected_at IS NOT NULL AND inspection_result IS NULL
+WHERE (inspected_at IS NULL) <> (inspection_result IS NULL)
 ORDER BY warehouse_code, scan_no;
 
+-- 凭哪两张单据回填
 WITH signed_reports(warehouse_code, scan_no, verdict) AS (
     VALUES ('E', 501, 'pass'), ('W', 501, 'damaged')
 )

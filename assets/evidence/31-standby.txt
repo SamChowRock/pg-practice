@@ -1,12 +1,22 @@
 primary sees 1 order, paused standby sees 0
- received  | replayed  | state  
+ received  | replayed  | state
 -----------+-----------+--------
  0/30046A8 | 0/3000000 | paused
 (1 row)
 
+ received_not_replayed_bytes
+-----------------------------
+                       18088
+(1 row)
+
+fresh standby read after resuming replay
+ still_standby | matched_orders
+---------------+----------------
+ t             |              1
+(1 row)
+
 old primary stopped; client reconnected to promoted standby
-  id  | checkout_key |       request_hash       | total_cents 
+  id  | checkout_key |       request_hash       | total_cents
 ------+--------------+--------------------------+-------------
  1004 | lab-filter-1 | fixture-filter-102-qty-1 |        4000
 (1 row)
-

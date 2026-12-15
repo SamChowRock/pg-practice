@@ -7,6 +7,14 @@ paused: publisher and subscriber event counts
 caught up: subscriber totals
 2026-03-01|9500
 2026-03-02|4000
+publisher: event_id | time in UTC | cents
+41|2026-03-01 15:59:00|10000
+42|2026-03-01 16:01:00|4000
+43|2026-03-01 15:59:30|-500
+subscriber: event_id | time in UTC | cents
+41|2026-03-01 15:59:00|10000
+42|2026-03-01 16:01:00|4000
+43|2026-03-01 15:59:30|-500
 source then target: identity sequence last value and is_called
 43|t
 41|f

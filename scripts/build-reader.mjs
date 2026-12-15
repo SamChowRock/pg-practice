@@ -212,8 +212,9 @@ function partSection(part) {
 }
 
 const groups = [
-  { id: 'contents-sql', title: '写 SQL 与设计表', parts: parts.slice(0, 2) },
-  { id: 'contents-orders', title: '查询与设计交易系统', parts: parts.slice(2, 5) },
+  { id: 'contents-sql', title: '系统学习 SQL', parts: parts.slice(0, 1) },
+  { id: 'contents-design', title: '从业务规则设计表', parts: parts.slice(1, 2) },
+  { id: 'contents-orders', title: '接手交易库，交付订单报表', parts: parts.slice(2, 5) },
   { id: 'contents-service', title: '实现接口，处理并发与慢查询', parts: parts.slice(5, 8) },
   { id: 'contents-release', title: '发布、排障与恢复', parts: parts.slice(8, 10) },
   { id: 'contents-appendices', title: '选读与数据字典', parts: parts.slice(10) },
@@ -236,10 +237,16 @@ const overviewIndex = groups.map(group =>
 const contents = `<main class="contents" id="${outline.id}" data-page>
 <header class="overview"><div class="overview-copy"><h1 tabindex="-1">${coverTitle}</h1>
 <p>${marked.Parser.parseInline(intro.tokens)}</p>
-<a class="start" href="#${firstSection.id}">从第一节开始算小计 <span aria-hidden="true">→</span></a></div>
+<div class="entry-links"><a class="start" href="#${firstSection.id}">从第一节开始算小计 <span aria-hidden="true">→</span></a>
+<a href="#sql-statements-join-grain-03">直接看这笔错账</a></div></div>
 <div class="overview-index"><strong>按学习任务选读</strong>${overviewIndex}</div></header>
+<div class="course-links">
+<p>前两篇可分别学习。已经会写 SQL 和设计表？${pageLink(parts[2], '从第三篇接手交易库 →')}</p>
+<p><a href="https://github.com/SamChowRock/pg-practice">GitHub 仓库</a>
+<a href="https://github.com/SamChowRock/pg-practice/archive/refs/heads/main.zip">下载公开版 ZIP</a></p></div>
 <details class="intro"><summary>第一次跟做，需要准备什么？</summary>
-<p>第一节从一行乘法开始。本机练习使用 PostgreSQL 18 和 DBeaver，启动命令、连接参数和结果截图都在第一节。已有 Supabase 练习项目，也可以在浏览器里运行第一条查询。</p>
+<p>打开随书文件夹，或下载并解压公开版 ZIP。看到同一目录下有 app、book、labs、scripts 和 sql，就找到了项目根目录。第一节会带你启动 PostgreSQL 18、用 DBeaver 连库并核对结果。已有 Supabase 练习项目，也可以在浏览器里运行第一条查询。</p>
+<p>先看题目和输入，再展开提示或参考解法。整章 SQL 会连同答案一起执行，适合另开连接核对。换过连接后，留意小节里的实验恢复步骤。</p>
 <p><a href="#course-setup">在 Mac 上连接课程库</a> · ${pageLink(pages.get('book/appendices/supabase/README.md'), '在 Supabase 练习')} · ${pageLink(home, '查看跟做指南')}</p></details>
 ${sections}</main>`
 
@@ -247,6 +254,7 @@ const navigation = `<nav aria-label="阅读导航"><div class="bar">
 <a class="brand" href="#${outline.id}">${titleHtml(home)}</a>
 <a href="#${outline.id}">全书目录</a><a href="#course-setup">练习环境</a>
 ${pageLink(pages.get('book/appendices/dictionary/README.md'), '数据字典')}
+<button class="find-book" hidden aria-haspopup="dialog" aria-controls="book-search"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M13 13L18 18"/></svg>搜全书</button>
 <label class="theme-control" hidden><select class="theme-select" aria-label="页面主题" title="页面主题">
 <option value="system">跟随系统</option><option value="light">浅色模式</option><option value="dark">深色模式</option>
 </select></label></div></nav>`
@@ -256,6 +264,11 @@ const imageDialog = `<dialog class="lightbox" aria-labelledby="image-title">
 <form method="dialog"><button type="submit" autofocus>关闭</button></form></div>
 <div class="image-canvas"></div></dialog>`
 
+const searchDialog = `<dialog id="book-search" aria-labelledby="search-label">
+<form method="dialog"><label for="book-query" id="search-label">搜索全书</label><button>关闭</button></form>
+<input type="search" id="book-query" autocomplete="off" autofocus placeholder="搜章节、SQL 语法或错误码">
+<p role="status" aria-live="polite"></p><ol></ol></dialog>`
+
 const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(home.title)}</title>
 <script>${read('assets/epp-book/theme.js')}</script>
@@ -264,7 +277,7 @@ const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <body><a class="skip" href="#reading-main">跳到正文</a>${navigation}
 <div id="reading-main" tabindex="-1">${contents}
 ${[...pages.values()].filter(page => page !== outline).map(readerPage).join('\n')}</div>
-${imageDialog}
+${imageDialog}${searchDialog}
 <script>(${startJoinLab.toString()})();\n${read('scripts/reader-runtime.js')}</script></body></html>`
 
 highlighter.dispose()

@@ -1,0 +1,118 @@
+A 只用排序键
+                                                        QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------
+ Insert on feed_key  (cost=0.42..395.44 rows=0 width=0) (actual rows=0.00 loops=1)
+   Buffers: shared hit=49900 read=2 dirtied=232 written=232
+   I/O Timings: shared read=0.050 write=1.473
+   WAL: records=30107 fpi=1 bytes=2691665
+   ->  Subquery Scan on "*SELECT*"  (cost=0.42..395.44 rows=9851 width=37) (actual rows=10000.00 loops=1)
+         Buffers: shared hit=114
+         ->  Index Scan using orders_pkey on orders  (cost=0.42..370.81 rows=9851 width=25) (actual rows=10000.00 loops=1)
+               Index Cond: (id <= 10000)
+               Index Searches: 1
+               Buffers: shared hit=114
+ Planning:
+   Buffers: shared hit=96
+ Planning Time: 0.243 ms
+ Execution Time: 17.248 ms
+(14 rows)
+
+                                            QUERY PLAN
+---------------------------------------------------------------------------------------------------
+ Update on feed_key  (cost=0.00..233.53 rows=0 width=0) (actual rows=0.00 loops=1)
+   Buffers: shared hit=53609 dirtied=101 written=101
+   I/O Timings: shared write=0.719
+   WAL: records=26751 bytes=2182338 buffers full=99
+   ->  Seq Scan on feed_key  (cost=0.00..233.53 rows=7502 width=14) (actual rows=10000.00 loops=1)
+         Buffers: shared hit=121
+ Planning:
+   Buffers: shared hit=5
+ Planning Time: 0.028 ms
+ Execution Time: 22.148 ms
+(10 rows)
+
+B 同一排序键再附带金额
+                                                        QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------
+ Insert on feed_amount  (cost=0.42..395.44 rows=0 width=0) (actual rows=0.00 loops=1)
+   Buffers: shared hit=49978 read=2 dirtied=251 written=251
+   I/O Timings: shared read=0.070 write=1.797
+   WAL: records=30126 fpi=1 bytes=2845409 buffers full=349
+   ->  Subquery Scan on "*SELECT*"  (cost=0.42..395.44 rows=9851 width=37) (actual rows=10000.00 loops=1)
+         Buffers: shared hit=114
+         ->  Index Scan using orders_pkey on orders  (cost=0.42..370.81 rows=9851 width=25) (actual rows=10000.00 loops=1)
+               Index Cond: (id <= 10000)
+               Index Searches: 1
+               Buffers: shared hit=114
+ Planning Time: 0.042 ms
+ Execution Time: 46.658 ms
+(12 rows)
+
+                                              QUERY PLAN
+------------------------------------------------------------------------------------------------------
+ Update on feed_amount  (cost=0.00..233.53 rows=0 width=0) (actual rows=0.00 loops=1)
+   Buffers: shared hit=76066 dirtied=136 written=136
+   I/O Timings: shared write=1.013
+   WAL: records=35700 bytes=3057902 buffers full=380
+   ->  Seq Scan on feed_amount  (cost=0.00..233.53 rows=7502 width=14) (actual rows=10000.00 loops=1)
+         Buffers: shared hit=121
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 0.035 ms
+ Execution Time: 37.212 ms
+(10 rows)
+
+   relname   | n_tup_ins | n_tup_upd | n_tup_hot_upd
+-------------+-----------+-----------+---------------
+ feed_amount |     10000 |     10000 |             0
+ feed_key    |     10000 |     10000 |          4477
+(2 rows)
+
+1 同名输出列参与排序
+                                                       QUERY PLAN
+-------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=472.81..472.86 rows=21 width=61) (actual rows=21.00 loops=1)
+   Buffers: shared hit=188
+   ->  Sort  (cost=472.81..485.31 rows=5000 width=61) (actual rows=21.00 loops=1)
+         Sort Key: (to_char((created_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'::text)) DESC, id DESC
+         Sort Method: top-N heapsort  Memory: 30kB
+         Buffers: shared hit=188
+         ->  Seq Scan on feed_key o  (cost=0.00..338.00 rows=5000 width=61) (actual rows=5000.00 loops=1)
+               Filter: (customer_id = 1)
+               Rows Removed by Filter: 5000
+               Buffers: shared hit=188
+ Planning:
+   Buffers: shared hit=51
+ Planning Time: 0.124 ms
+ Execution Time: 4.998 ms
+(14 rows)
+
+2 指定用原始时间列排序
+                                                       QUERY PLAN
+-------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..4.54 rows=21 width=69) (actual rows=21.00 loops=1)
+   Buffers: shared hit=12
+   ->  Index Scan using feed_key_time on feed_key o  (cost=0.29..1012.98 rows=5000 width=69) (actual rows=21.00 loops=1)
+         Index Cond: (customer_id = 1)
+         Index Searches: 1
+         Buffers: shared hit=12
+ Planning:
+   Buffers: shared hit=5
+ Planning Time: 0.033 ms
+ Execution Time: 0.025 ms
+(10 rows)
+
+3 同一查询，换附带金额的索引
+                                                          QUERY PLAN
+-------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..4.99 rows=21 width=69) (actual rows=21.00 loops=1)
+   Buffers: shared hit=9
+   ->  Index Scan using feed_amount_time on feed_amount o  (cost=0.29..1120.98 rows=5000 width=69) (actual rows=21.00 loops=1)
+         Index Cond: (customer_id = 1)
+         Index Searches: 1
+         Buffers: shared hit=9
+ Planning:
+   Buffers: shared hit=21
+ Planning Time: 0.105 ms
+ Execution Time: 0.021 ms
+(10 rows)

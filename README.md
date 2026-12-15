@@ -2,13 +2,15 @@
 
 订单 1001 买了两袋咖啡豆和一份滤纸。收据是 100 元，为什么同一份明细连上支付记录，报表就算出了 300 元？
 
-这本教程从一格金额开始，带你查明这笔错账，再把同一套交易数据接进 Node.js 接口，最后演练并发下单、发布和恢复。
+先用 [SQL](book/sql-statements/README.md) 算对收据，再用[表设计](book/table-design/README.md)保留每次交易的凭据。前两篇可以分别系统学习。从[第三篇](book/foundations/README.md)开始，你会接手一套已有三张订单的交易库，给客服和财务查数，用 Node.js 交付接口，最后演练并发下单、发布和恢复。
 
-**[从第一节开始，算出两件商品的小计](book/sql-statements/01-select/01-先让一行查询返回一个格子.md)。** 你需要会用终端进入项目目录。第一次写 SQL 可以从这里起步，写服务时再用到 JavaScript。做完一个小节就可以停下，收藏它的地址，下次从节末的链接继续。
+**[从第一节开始，算出两件商品的小计](book/sql-statements/01-select/01-先让一行查询返回一个格子.md)。** 也可以直接[查看把 100 元算成 300 元的六行记录](book/sql-statements/08-join-grain/03-在网格里找出哪一步放大了行数.md)。第一次写 SQL 可以从算式起步，写服务时再用到 JavaScript。
 
 [在线阅读教程](https://samchowrock.github.io/pg-practice/) · [打开离线图文版](index.html) · [按问题查找全部 52 章](OUTLINE.md)
 
 ## 第一次跟做
+
+本机动手时使用随书文件或已有的[仓库副本](https://github.com/SamChowRock/pg-practice)。也可以[下载公开版 ZIP](https://github.com/SamChowRock/pg-practice/archive/refs/heads/main.zip) 并解压。打开同时含有 `app`、`book`、`labs`、`scripts` 和 `sql` 的文件夹，文中的“项目根目录”都指这里。
 
 - **用本机做全书实验。** 课程以 macOS、Postgres.app 的 PostgreSQL 18 和 DBeaver 为例。启动脚本会准备三张固定订单。能看到订单 1001 的状态为 `paid`、金额为 `10000` 分，就连到了实验要用的数据。
 - **手边只有浏览器。** 有 Supabase 练习项目时，可以在 Studio 运行同一条算式，也可以接着查买家的订单。本地 Supabase 配置使用 PostgreSQL 17，全书实验使用独立的 PostgreSQL 18 课程库。[在 Studio 查买家的订单](book/appendices/supabase/README.md)
@@ -25,7 +27,9 @@
 | 两个请求同时抢库存，或者接口突然变慢 | [第七篇　并发、一致性与异步任务](book/concurrency/README.md) · [第八篇　慢 SQL 与性能优化](book/performance/README.md) |
 | 在持续写入时改表，从误操作中恢复 | [第九篇　团队发布与生产排障](book/operations/README.md) · [恢复金额与后续新单](book/reliability/50-recovery/README.md) · [上线评审](book/reliability/52-launch-review/README.md) |
 
-临时表和未提交的事务属于创建它们的连接。关掉编辑器后再回来，如果本节用到上一节创建的表，先从本章的建表步骤恢复。在项目根目录运行 `bash scripts/stop.sh` 可以停掉主课程实例，已提交的练习数据保存在 `.lab`。下次运行 `bash scripts/start.sh` 继续使用。[核对连接和样本](book/foundations/20-connection/README.md)
+做练习时先看题目和输入，写下预计结果，再按需展开提示和参考解法。已经运行过自己的写入时，先比对回执，避免重复执行示例。前两篇的整章 SQL 包含答案和清理步骤，适合另开连接核对整章。
+
+**中途停下。** 收藏下一节的地址，按当前实验的说明结束事务。临时表和未提交的改动会随断开连接消失。回来后先看小节里的恢复说明，核对起始行，再接着做。在项目根目录运行 `bash scripts/stop.sh` 可以停掉主课程实例，已提交的普通表数据保存在 `.lab`。下次运行 `bash scripts/start.sh` 并重新载入 `source scripts/env.sh`。[核对连接和样本](book/foundations/20-connection/README.md)
 
 [按交易表查字段](book/appendices/dictionary/README.md) · [选读专题与实验](book/appendices/README.md)
 

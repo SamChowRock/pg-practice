@@ -64,7 +64,7 @@ export async function list(run, params) {
   const { rows } = await run(
     `SELECT ${fields} FROM orders
      WHERE customer_id=$1 ${boundary}
-     ORDER BY created_at ${direction}, id ${direction} LIMIT $2`,
+     ORDER BY orders.created_at ${direction}, id ${direction} LIMIT $2`,
     args,
   )
   const more = rows.length > limit

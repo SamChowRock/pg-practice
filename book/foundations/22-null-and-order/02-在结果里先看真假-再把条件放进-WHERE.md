@@ -2,20 +2,10 @@
 
 <a id="lesson-16-s2"></a><a id="chapter-12-s2"></a><a id="ch-04-s2"></a>
 
-写筛选条件时，可以先问“等于某个值、任选几个值，还是落在一段范围内”。例如 `id = 1002` 查一张单，`id IN (1002, 1003)` 查指定的两张。写成 `id BETWEEN 1002 AND 1005` 则连区间内的 1004 也有资格入选，即使它后来才插入。想用卡在边界的实际时间验证区间写法，可运行[第 02 章的时间区间练习](../../sql-statements/02-filter-sort/README.md)。
+在 `public.orders` 中查客户 1 在上海时间 2026 年 3 月下的待付单。一行给出订单号和下单时间，新的在前，同时下单时大号在前，至多十行。请先写出查询，再试想订单恰好在 4 月 1 日零点创建时是否会进入这份名单。
 
-```sql
-SELECT id, customer_id = 1 AS is_lin,
-       status = 'pending_payment' AS is_pending,
-       customer_id = 1 AND status = 'pending_payment' AS keep
-FROM public.orders ORDER BY id;
-```
-
-第一行依次是真、假、假。第二行三个都真。第三行三个都假。把最后一个表达式挪到 WHERE，数据库逐行判断，最终只输出第二行。遇到“一条都找不到”，可以先查来源中有哪些状态，再看具体哪项条件把候选行剔除了。文本常量用单引号，`'paid'` 是订单可能存下的文字。双引号包住的 `"paid"` 表示一个名为 paid 的标识符，如果表里没这列就会报错。`=` 比相等，`<>` 比不等，`>=` 包含边界，`>` 把边界排除。
-
-把条件改成“林舟的待付单或取消单”。先按人圈出 1001、1002，再在这圈里挑状态，只剩 1002。若写成 `customer_id = 1 AND status = 'pending_payment' OR status = 'cancelled'`，数据库先算优先级更高的 AND，最后一次 OR 会把陈禾的取消单 1003 也圈进来。按题意写成 `customer_id = 1 AND (status = 'pending_payment' OR status = 'cancelled')`，或者将括号替换为 `status IN ('pending_payment','cancelled')`。把候选结果的订单号逐个代进两种写法，就能找出是哪一个客户被意外放进来。
-
-给筛出来的行再加月份和展示顺序。月初和下月月初写成带偏移量的常量，使同事在其他时区运行时仍筛中相同的瞬间。
+<details>
+<summary>核对 3 月的提醒名单与截止时间</summary>
 
 ```sql
 SET TIME ZONE 'Asia/Shanghai';
@@ -29,7 +19,33 @@ ORDER BY created_at DESC, id DESC
 LIMIT 10;
 ```
 
-得到 1002，时间是 3 月 2 日 10:00（东八区）。`WHERE` 决定哪些行入选，`SELECT` 决定每行显示哪些值，`ORDER BY` 规定呈现顺序，`LIMIT` 从排好序的结果里取至多十行。时间条件写成左闭右开的区间，相邻两个月刚好接在一起。拿 `23:59:59` 当月底截止可能漏掉最后一秒中的小数部分。`BETWEEN` 包含两个端点，会把下月零时也算进本月。
+结果是 1002，时间为 3 月 2 日 10:00（东八区）。下月零点恰好不入选。用 `BETWEEN` 会包含右端点，用月底的 `23:59:59` 截止又会漏掉最后一秒的小数部分。[第 2 章的时间边界](../../sql-statements/02-filter-sort/README.md)
+
+</details>
+
+## 多勾一个状态，为什么多出另一个客户
+
+页面临时切换为“看林舟所有月份的待付和取消单”。同事只检查了林舟自己的两张单，就说下面的条件能用。先为陈禾的 1003 推一次，再在内部练习库运行这条有问题的查询。
+
+```sql
+SELECT id FROM public.orders
+WHERE customer_id = 1 AND status = 'pending_payment' OR status = 'cancelled'
+ORDER BY id;
+```
+
+结果多出 1003。排查时，把判断暂时写到输出列里，看一条记录靠什么进了名单。
+
+```sql
+SELECT id, customer_id = 1 AS is_lin,
+       status = 'pending_payment' AS is_pending,
+       customer_id = 1 AND status = 'pending_payment' AS keep,
+       status = 'cancelled' AS is_cancelled
+FROM public.orders ORDER BY id;
+```
+
+对 1003，前三个判断都为假，最后一项为真。SQL 先算 `AND`，原来的条件相当于 `keep OR is_cancelled`。只要已取消，就绕过了客户条件。**两个状态都必须服从同一个客户范围。** 把第一条有问题的查询中的筛选改为 `customer_id = 1 AND status IN ('pending_payment','cancelled')`，重新运行，应该只剩 1002。也可以用括号把两项状态判断一起放在 `AND` 右侧。
+
+再把客户换成 2。此时要看见 1003，且 1002 不应出现。分别核对这两位顾客，才能发现“一律隐藏取消单”这种只对林舟样本有效的修改。真实买家页面还要由服务端核实登录者身份，不能信任浏览器提交的客户号。
 
 ---
 

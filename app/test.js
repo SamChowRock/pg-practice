@@ -209,20 +209,49 @@ test('same payment, duplicate charge, late failure and consumer crash', async ()
   )
   assert.equal(await consume(pool, out[0], 'audit'), true)
 })
+// Each order in this scenario receives exactly one successful provider event.
+async function assertUnappliedCharge(id, ref, event, amount) {
+  const charge = {
+    provider: 'local',
+    provider_ref: ref,
+    provider_status: 'succeeded',
+    amount_cents: amount,
+  }
+  const events = await query(
+    'SELECT provider, provider_ref, provider_status, amount_cents, event_id FROM payment_events WHERE order_id=$1',
+    [id],
+  )
+  assert.deepEqual(events.rows, [{ ...charge, event_id: event }])
+  const attempts = await query(
+    'SELECT provider, provider_ref, provider_status, amount_cents, applied_at FROM payment_attempts WHERE order_id=$1',
+    [id],
+  )
+  assert.deepEqual(attempts.rows, [{ ...charge, applied_at: null }])
+  const notices = await query(
+    "SELECT id FROM outbox_events WHERE order_id=$1 AND kind='order.paid'",
+    [id],
+  )
+  assert.equal(notices.rowCount, 0)
+}
+
 test('payment competing with cancel, both sequential outcomes and mismatched amount', async () => {
   for (const mode of ['race', 'cancel-first', 'pay-first']) {
     const {
       data: { id },
     } = await order(mode)
     const cancel = () => call('/orders/' + id + '/cancel', {})
-    const payment = () => pay(id, randomUUID(), randomUUID())
-    if (mode === 'race') await Promise.all([cancel(), payment()])
-    if (mode === 'cancel-first') {
+    const ref = randomUUID()
+    const event = randomUUID()
+    const payment = () => pay(id, ref, event)
+    let response
+    if (mode === 'race') {
+      const [, paymentResult] = await Promise.all([cancel(), payment()])
+      response = paymentResult
+    } else if (mode === 'cancel-first') {
       await cancel()
-      await payment()
-    }
-    if (mode === 'pay-first') {
-      await payment()
+      response = await payment()
+    } else {
+      response = await payment()
       await cancel()
     }
     await cancel()
@@ -235,12 +264,20 @@ test('payment competing with cancel, both sequential outcomes and mismatched amo
       [id],
     )
     assert.deepEqual(rows[0], { releases: paid ? 0 : 1, applied: paid ? 1 : 0 })
+    assert.equal(response.status, 200)
+    assert.equal(response.data.result, paid ? 'applied' : 'requires_reconciliation')
+    if (!paid) await assertUnappliedCharge(id, ref, event, '3500')
   }
   const {
     data: { id },
   } = await order('amount')
-  await pay(id, randomUUID(), randomUUID(), 'succeeded', '3499')
+  const ref = randomUUID()
+  const event = randomUUID()
+  const response = await pay(id, ref, event, 'succeeded', '3499')
+  assert.equal(response.status, 200)
+  assert.equal(response.data.result, 'requires_reconciliation')
   assert.equal((await call('/orders/' + id)).data.status, 'pending_payment')
+  await assertUnappliedCharge(id, ref, event, '3499')
 })
 test('timestamp ties and page size preserve boundaries and bounded query counts', async () => {
   const ids = []

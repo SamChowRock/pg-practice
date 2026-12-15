@@ -1,0 +1,28 @@
+ orders | cents
+--------+--------
+    100 | 418100
+(1 row)
+
+只写完前 70 条
+ expected_rows | expected_cents | file_rows | file_cents | differences
+---------------+----------------+-----------+------------+-------------
+           100 |         418100 |        70 |     292670 |          30
+(1 row)
+
+把 81 和 2081 的金额互换
+ expected_rows | expected_cents | file_rows | file_cents | differences
+---------------+----------------+-----------+------------+-------------
+           100 |         418100 |       100 |     418100 |           2
+(1 row)
+
+  id  | expected | received
+------+----------+----------
+   81 |      181 |     2181
+ 2081 |     2181 |      181
+(2 rows)
+
+读回完整文件
+ expected_rows | expected_cents | file_rows | file_cents | differences
+---------------+----------------+-----------+------------+-------------
+           100 |         418100 |       100 |     418100 |           0
+(1 row)

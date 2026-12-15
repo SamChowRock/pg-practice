@@ -71,7 +71,7 @@ FROM d28_return_lines AS l
 JOIN d28_sold_lines AS s USING (order_id, sku_id)
 LEFT JOIN arrivals AS a USING (return_id, sku_id)
 ORDER BY l.return_id, l.sku_id;
- return_id | sku_id | requested_units | arrived_units | arrived_cents 
+ return_id | sku_id | requested_units | arrived_units | arrived_cents
 -----------+--------+-----------------+---------------+---------------
         81 |    101 |               2 |             2 |          6000
         81 |    102 |               1 |             1 |          4000
@@ -84,13 +84,13 @@ INSERT INTO d28_receipts
 VALUES ('E', 501, 81, 101, 1, '2026-03-05 09:00+08')
 ON CONFLICT (warehouse_code, scan_no) DO NOTHING
 RETURNING warehouse_code, scan_no;
- warehouse_code | scan_no 
+ warehouse_code | scan_no
 ----------------+---------
 (0 rows)
 
 SELECT warehouse_code, scan_no, return_id, sku_id, received_units
 FROM d28_receipts WHERE scan_no = 501 ORDER BY warehouse_code;
- warehouse_code | scan_no | return_id | sku_id | received_units 
+ warehouse_code | scan_no | return_id | sku_id | received_units
 ----------------+---------+-----------+--------+----------------
  E              |     501 |        81 |    101 |              1
  W              |     501 |        82 |    101 |              1
@@ -102,7 +102,7 @@ FROM d28_receipts
 WHERE warehouse_code = 'E' AND inspected_at IS NULL
 ORDER BY received_at, scan_no
 LIMIT 3;
- scan_no |      received_at       
+ scan_no |      received_at
 ---------+------------------------
      502 | 2026-03-05 09:00:00+08
      503 | 2026-03-05 09:00:00+08
@@ -132,7 +132,7 @@ FROM d28_receipts
 WHERE warehouse_code = 'E' AND inspected_at IS NULL
 ORDER BY received_at, scan_no
 LIMIT 3;
-                                                QUERY PLAN                                                
+                                                QUERY PLAN
 ----------------------------------------------------------------------------------------------------------
  Limit  (cost=462.23..462.24 rows=3 width=16) (actual rows=3.00 loops=1)
    Buffers: local hit=207
@@ -146,7 +146,7 @@ LIMIT 3;
                Buffers: local hit=207
  Planning:
    Buffers: shared hit=16, local read=1 written=1
-   I/O Timings: local read=0.034 write=0.004
+   I/O Timings: local read=0.003 write=0.004
 (13 rows)
 
 SELECT scan_no, received_at
@@ -154,7 +154,7 @@ FROM d28_receipts
 WHERE warehouse_code = 'E' AND inspected_at IS NULL
 ORDER BY received_at, scan_no
 LIMIT 3;
- scan_no |      received_at       
+ scan_no |      received_at
 ---------+------------------------
    10050 | 2026-03-01 08:00:50+08
    10100 | 2026-03-01 08:01:40+08
@@ -170,20 +170,20 @@ FROM d28_receipts
 WHERE warehouse_code = 'E' AND inspected_at IS NULL
 ORDER BY received_at, scan_no
 LIMIT 3;
-                                                             QUERY PLAN                                                             
+                                                             QUERY PLAN
 ------------------------------------------------------------------------------------------------------------------------------------
  Limit  (cost=0.28..5.67 rows=3 width=16) (actual rows=3.00 loops=1)
    Buffers: local hit=2 read=2 written=2
-   I/O Timings: local read=0.007 write=0.006
+   I/O Timings: local read=0.005 write=0.006
    ->  Index Only Scan using d28_receipts_waiting on d28_receipts  (cost=0.28..721.63 rows=401 width=16) (actual rows=3.00 loops=1)
          Index Cond: (warehouse_code = 'E'::text)
          Heap Fetches: 3
          Index Searches: 1
          Buffers: local hit=2 read=2 written=2
-         I/O Timings: local read=0.007 write=0.006
+         I/O Timings: local read=0.005 write=0.006
  Planning:
    Buffers: shared hit=4, local read=1 written=1
-   I/O Timings: local read=0.005 write=0.003
+   I/O Timings: local read=0.006 write=0.004
 (12 rows)
 
 SELECT scan_no, received_at
@@ -191,7 +191,7 @@ FROM d28_receipts
 WHERE warehouse_code = 'E' AND inspected_at IS NULL
 ORDER BY received_at, scan_no
 LIMIT 3;
- scan_no |      received_at       
+ scan_no |      received_at
 ---------+------------------------
    10050 | 2026-03-01 08:00:50+08
    10100 | 2026-03-01 08:01:40+08
@@ -204,6 +204,7 @@ CREATE INDEX d28_receipts_waiting
 ON d28_receipts (warehouse_code, received_at, scan_no)
 WHERE inspected_at IS NULL;
 -- 给已经运行的系统增加质检结果
+-- 一袋完好，一袋破损，能共用一条记录吗
 ALTER TABLE d28_receipts ADD COLUMN inspection_result text;
 ALTER TABLE d28_receipts ADD CONSTRAINT d28_result_value
     CHECK (inspection_result IN ('pass', 'damaged')) NOT VALID;
@@ -211,23 +212,26 @@ UPDATE d28_receipts
 SET inspected_at = timestamptz '2026-03-05 10:00+08', inspection_result = 'pass'
 WHERE warehouse_code = 'E' AND scan_no = 502 AND inspected_at IS NULL
 RETURNING warehouse_code, scan_no, inspection_result;
- warehouse_code | scan_no | inspection_result 
+ warehouse_code | scan_no | inspection_result
 ----------------+---------+-------------------
  E              |     502 | pass
 (1 row)
 
+-- 怎样找出两种不完整的记录
 ALTER TABLE d28_receipts ADD CONSTRAINT d28_result_pair
     CHECK ((inspected_at IS NULL) = (inspection_result IS NULL)) NOT VALID;
-SELECT warehouse_code, scan_no
+SELECT warehouse_code, scan_no,
+       CASE WHEN inspected_at IS NULL THEN '缺质检时间' ELSE '缺质检结论' END AS missing
 FROM d28_receipts
-WHERE inspected_at IS NOT NULL AND inspection_result IS NULL
+WHERE (inspected_at IS NULL) <> (inspection_result IS NULL)
 ORDER BY warehouse_code, scan_no;
- warehouse_code | scan_no 
-----------------+---------
- E              |     501
- W              |     501
+ warehouse_code | scan_no |  missing
+----------------+---------+------------
+ E              |     501 | 缺质检结论
+ W              |     501 | 缺质检结论
 (2 rows)
 
+-- 凭哪两张单据回填
 WITH signed_reports(warehouse_code, scan_no, verdict) AS (
     VALUES ('E', 501, 'pass'), ('W', 501, 'damaged')
 )
@@ -239,7 +243,7 @@ ALTER TABLE d28_receipts VALIDATE CONSTRAINT d28_result_value;
 ALTER TABLE d28_receipts VALIDATE CONSTRAINT d28_result_pair;
 SELECT warehouse_code, scan_no, inspected_at IS NOT NULL AS inspected, inspection_result
 FROM d28_receipts ORDER BY warehouse_code, scan_no;
- warehouse_code | scan_no | inspected | inspection_result 
+ warehouse_code | scan_no | inspected | inspection_result
 ----------------+---------+-----------+-------------------
  E              |     501 | t         | pass
  E              |     502 | t         | pass
@@ -256,7 +260,7 @@ FROM d28_sold_lines AS s JOIN d28_return_lines AS l USING (order_id, sku_id)
 GROUP BY s.order_id, s.sku_id, s.sold_units
 HAVING sum(l.requested_units) > s.sold_units
 ORDER BY s.order_id, s.sku_id;
- order_id | sku_id | sold_units | requested 
+ order_id | sku_id | sold_units | requested
 ----------+--------+------------+-----------
      7001 |    101 |          2 |         3
 (1 row)
@@ -265,7 +269,7 @@ ROLLBACK TO SAVEPOINT extra_line;
 SELECT sold_units FROM d28_sold_lines
 WHERE order_id = 7001 AND sku_id = 101
 FOR UPDATE;
- sold_units 
+ sold_units
 ------------
           2
 (1 row)
@@ -279,7 +283,7 @@ WHERE s.order_id = 7001 AND s.sku_id = 101
       WHERE l.order_id = s.order_id AND l.sku_id = s.sku_id
   )
 RETURNING return_id, sku_id, requested_units;
- return_id | sku_id | requested_units 
+ return_id | sku_id | requested_units
 -----------+--------+-----------------
 (0 rows)
 
@@ -306,7 +310,7 @@ LEFT JOIN d28_box_scans AS m USING (warehouse_code, box_no)
 LEFT JOIN d28_receipts AS r ON (r.warehouse_code, r.scan_no) = (m.warehouse_code, m.scan_no)
 GROUP BY b.warehouse_code, b.box_no
 ORDER BY b.warehouse_code, b.box_no;
- warehouse_code | box_no | scans | different_skus 
+ warehouse_code | box_no | scans | different_skus
 ----------------+--------+-------+----------------
  E              | BX-1   |     2 |              2
  W              | BX-1   |     1 |              1

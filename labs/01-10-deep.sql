@@ -10,6 +10,12 @@ SELECT current_database() AS database_name, current_user AS login_role,
        current_setting('server_version') AS postgres_version,
        (SELECT count(*) FROM public.orders) AS sample_orders;
 
+-- 给双连接核对服务、进程和样本状态。
+SELECT inet_server_addr() AS host, inet_server_port() AS port,
+       current_database() AS db, current_user AS login,
+       pg_backend_pid() AS session_id, current_setting('TimeZone') AS zone,
+       (SELECT status FROM public.orders WHERE id = 1002) AS order_status;
+
 SELECT pg_backend_pid() AS session_id, current_setting('TimeZone') AS zone,
        to_char(TIMESTAMPTZ '2026-03-02 00:15+08', 'YYYY-MM-DD HH24:MI') AS clock_time;
 
@@ -71,7 +77,8 @@ ORDER BY id;
 
 SELECT id, customer_id = 1 AS is_lin,
        status = 'pending_payment' AS is_pending,
-       customer_id = 1 AND status = 'pending_payment' AS keep
+       customer_id = 1 AND status = 'pending_payment' AS keep,
+       status = 'cancelled' AS is_cancelled
 FROM public.orders ORDER BY id;
 
 -- 未加括号会多选客户 2 的取消单。
@@ -146,6 +153,13 @@ FROM public.customers AS c
 JOIN public.orders AS o ON o.customer_id = c.id
 ORDER BY c.id, o.id;
 
+-- 客服要一人一行，保留无订单和只有取消单的人。
+SELECT c.id, c.display_name, count(o.id) AS all_orders,
+       count(o.id) FILTER (WHERE o.status = 'paid') AS paid_orders
+FROM public.customers c
+LEFT JOIN public.orders o ON o.customer_id = c.id
+GROUP BY c.id, c.display_name ORDER BY c.id;
+
 -- 先只看订单号，会得到两对跨规格的错配。
 SELECT i.sku_id AS sold_sku, i.quantity, m.sku_id AS moved_sku, m.delta
 FROM public.order_items AS i
@@ -163,6 +177,12 @@ WHERE i.order_id = 1001 AND m.reason = 'reserve'
 ORDER BY i.sku_id, m.sku_id;
 
 \echo 25　换分母、补零收入日
+
+-- 事务起点固定，实际读钟时刻随语句前进。
+BEGIN;
+SELECT now() AS transaction_start, clock_timestamp() AS observed_at;
+SELECT now() AS transaction_start, clock_timestamp() AS observed_at;
+ROLLBACK;
 
 SELECT round(avg(unit_price_cents), 2) AS mean_line_price,
        round(sum(quantity::numeric * unit_price_cents) / sum(quantity), 2) AS mean_unit_price
@@ -214,6 +234,18 @@ UNION
 SELECT id, 'B' AS channel FROM b
 ORDER BY id, channel;
 
+-- 三行都在，入账合计也相同，但 1002 重复、1003 缺失。
+WITH submitted(id) AS (VALUES (1001),(1002),(1002)),
+missing AS (
+    SELECT id FROM public.orders EXCEPT ALL SELECT id FROM submitted
+), extra AS (
+    SELECT id FROM submitted EXCEPT ALL SELECT id FROM public.orders
+)
+SELECT 'missing' AS issue, id FROM missing
+UNION ALL
+SELECT 'extra', id FROM extra
+ORDER BY id;
+
 \echo 27　用同一瞬间和缺失日期检验窗口
 
 SELECT customer_id, id, total_cents,
@@ -249,6 +281,23 @@ SELECT id,
        created_at < TIMESTAMPTZ '2026-03-02 10:00+08'
          OR (created_at = TIMESTAMPTZ '2026-03-02 10:00+08' AND id < 1003) AS by_parts
 FROM public.orders ORDER BY created_at DESC, id DESC;
+
+-- 分别核对客服和买家有没有下一页，再给买家展示商品。
+SELECT id, created_at FROM public.orders
+ORDER BY created_at DESC, id DESC LIMIT 3;
+
+SELECT id, created_at FROM public.orders
+WHERE customer_id = 1
+ORDER BY created_at DESC, id DESC LIMIT 3;
+
+WITH page AS (
+    SELECT id,created_at FROM public.orders
+    WHERE customer_id = 1
+    ORDER BY created_at DESC,id DESC LIMIT 2
+)
+SELECT p.id,p.created_at,i.sku_id,i.quantity,i.unit_price_cents
+FROM page p LEFT JOIN public.order_items i ON i.order_id = p.id
+ORDER BY p.created_at DESC,p.id DESC,i.sku_id;
 
 SELECT o.id, i.sku_id
 FROM public.orders AS o JOIN public.order_items AS i ON i.order_id = o.id

@@ -46,6 +46,10 @@ test "$final" = $'2026-03-01|9500\n2026-03-02|4000'
 signature="SELECT event_id,occurred_at AT TIME ZONE 'UTC',delta_cents FROM cash_changes ORDER BY event_id"
 source_rows=$(q -Atc "$signature")
 target_rows=$(q -p "$subscriber" -Atc "$signature")
+echo 'publisher: event_id | time in UTC | cents'
+echo "$source_rows"
+echo 'subscriber: event_id | time in UTC | cents'
+echo "$target_rows"
 test "$source_rows" = "$target_rows"
 echo 'source then target: identity sequence last value and is_called'
 q -Atc 'SELECT last_value,is_called FROM cash_changes_event_id_seq'

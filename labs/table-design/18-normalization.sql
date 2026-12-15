@@ -96,6 +96,18 @@ ALTER TABLE catalog_sku
     ADD FOREIGN KEY (brand_code) REFERENCES brand (brand_code);
 ALTER TABLE catalog_sku DROP COLUMN brand_name;
 
+-- 一名专员能在两家店轮值，排班表符合 BCNF 吗
+-- 每张表都守住了自己的键
+WITH staff(person, job) AS (
+    VALUES ('小杨', '质检'), ('小陈', '点收'), ('小周', '质检')
+), roster(shop, person) AS (
+    VALUES ('东店', '小杨'), ('西店', '小杨'), ('东店', '小陈'), ('东店', '小周')
+)
+SELECT r.shop, s.job, count(*) AS people
+FROM roster AS r JOIN staff AS s USING (person)
+GROUP BY r.shop, s.job
+HAVING count(*) > 1;
+
 -- 把四张表连回去，检验少了什么、多了什么
 CREATE TEMP VIEW receipt_rebuilt AS
 SELECT l.order_id, o.ordered_on, l.sku, s.sku_name,

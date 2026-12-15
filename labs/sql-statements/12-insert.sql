@@ -169,4 +169,5 @@ WHERE EXCLUDED.revision > kept.revision
 RETURNING sku, min_qty, revision;
 
 SELECT sku, min_qty, revision FROM lesson08_rule ORDER BY sku;
+
 COMMIT;
